@@ -5,9 +5,9 @@ import * as claude from './adapters/claude.js';
 import * as codex from './adapters/codex.js';
 import { loadConfig, saveConfig, isEnabledRepo, projectId, VIBE_HOME } from './config.js';
 import { repoRoot, hasRemote, currentBranch, displayName, remoteUrl } from './git.js';
-import { buildRecord, ownFiles } from './presence.js';
+import { buildRecords, ownFiles } from './presence.js';
 import { readPeerRecords, ownRef, retract, sync } from './transport.js';
-import { readPeers, peekEvents } from './store.js';
+import { peekEvents } from './store.js';
 import { renderBoard, buildContext, sanitize } from './render.js';
 import { runDaemon, ensureDaemon, daemonPid, stopDaemon } from './daemon.js';
 
@@ -269,21 +269,15 @@ async function status(args) {
   if (args.includes('--sync')) await syncNow({ quiet: true });
   else ensureDaemon();
 
-  // Prefer freshly-read refs over the cache so `vibe` is never stale.
-  const peers = readPeerRecords();
-  const self = buildRecord(process.cwd(), { drain: false });
-  if (self) {
-    const pending = peekEvents();
-    const files = new Set(self.changedFiles);
-    for (const e of pending) if (e.file) files.add(e.file);
-    self.changedFiles = [...files].slice(0, 8);
-    if (pending.length) self.lastEditAt = Math.max(self.lastEditAt, ...pending.map((e) => e.at || 0));
-  }
+  // Every agent session gets its own row, including the ones on this machine.
+  const locals = buildRecords(process.cwd(), { drain: false });
+  const localIds = new Set(locals.map((r) => r.agentId));
+  const peers = readPeerRecords().filter((p) => !localIds.has(p.agentId));
 
   log(
     renderBoard({
       peers,
-      self,
+      selves: locals,
       projectLabel: projectLabel(),
       useColor: process.stdout.isTTY && !process.env.NO_COLOR,
     }),
@@ -304,11 +298,10 @@ async function syncNow({ quiet = false } = {}) {
   if (!isEnabledRepo()) return log(`  ${dim('vibe is not enabled here. Run `vibe enable`.')}`);
   if (!hasRemote()) return log(`  ${warn('!')} No git remote to sync with.`);
 
-  const record = buildRecord();
-  const { pushed, fetched, peers } = await sync(record);
+  const { pushed, fetched, peers, published } = await sync();
   if (quiet) return;
   log('');
-  log(`  ${pushed ? ok('✓') : warn('!')} published presence ${dim(ownRef())}`);
+  log(`  ${pushed ? ok('✓') : warn('!')} published ${published} agent session${published === 1 ? '' : 's'}`);
   log(`  ${fetched ? ok('✓') : warn('!')} fetched teammates`);
   log(`  ${dim(`${peers.length} active teammate${peers.length === 1 ? '' : 's'}`)}`);
   log('');
@@ -316,7 +309,7 @@ async function syncNow({ quiet = false } = {}) {
 
 function showContext() {
   if (!isEnabledRepo()) return log(dim('  vibe is not enabled in this repo.'));
-  const text = buildContext(readPeers(), ownFiles());
+  const text = buildContext(readPeerRecords(), ownFiles());
   log('');
   if (!text) {
     log(dim('  Nothing would be injected right now — no active teammates.'));
@@ -350,8 +343,9 @@ async function doctor() {
   add('sync daemon running', !!daemonPid(), daemonPid() ? `pid ${daemonPid()}` : 'starts automatically during a session');
 
   if (root && isEnabledRepo() && hasRemote()) {
-    const pushed = await sync(buildRecord());
-    add('push/fetch round-trip', pushed.pushed && pushed.fetched, pushed.pushed ? '' : 'check remote permissions');
+    const r = await sync();
+    add('push/fetch round-trip', r.pushed && r.fetched, r.pushed ? '' : 'check remote permissions');
+    add('agent sessions publishing', r.published > 0, r.published ? `${r.published} active` : 'none yet — start a coding session');
   }
 
   log('');

@@ -92,6 +92,17 @@ after(() => {
   }
 });
 
+
+/** Ali's presence ref on the remote — one ref per agent session now. */
+function aliRef() {
+  const installId = JSON.parse(readFileSync(join(ali.home, 'config.json'), 'utf8')).installId;
+  const line = git(['ls-remote', remote], ali.repo)
+    .split('\n')
+    .find((l) => l.includes(`refs/vibe/live/${installId}`));
+  if (!line) throw new Error('Ali has no presence ref on the remote');
+  return line.split('\t')[1];
+}
+
 test('a fresh clone is opted in by the committed .vibe marker', () => {
   const out = vibe(bea, ['doctor']);
   assert.match(out, /repo enabled/);
@@ -166,7 +177,7 @@ test('Bea is warned when she edits the same file as Ali', () => {
 
 test('Ali is not told about his own activity', () => {
   vibe(ali, ['sync']);
-  const res = hook(ali, 'context', { hook_event_name: 'UserPromptSubmit', cwd: ali.repo });
+  const res = hook(ali, 'context', { hook_event_name: 'UserPromptSubmit', cwd: ali.repo, session_id: 'ali-session-1' });
   const injected = res?.hookSpecificOutput?.additionalContext || '';
   assert.ok(!/Ali/.test(injected), 'own record echoed back');
 });
@@ -185,15 +196,14 @@ test('presence carries no code, diffs, secrets or raw prompt text', () => {
   hook(ali, 'context', {
     hook_event_name: 'UserPromptSubmit',
     cwd: ali.repo,
+    session_id: 'ali-session-1',
     model: 'claude-opus-5',
     prompt: 'Refactor the session store. Use `const KEY="sk-live-SUPERSECRET"` from /Users/ali/private/creds.ts',
   });
   vibe(ali, ['sync']);
 
-  const ref = git(['ls-remote', remote], ali.repo)
-    .split('\n')
-    .find((l) => l.includes('refs/vibe/live/'))
-    .split('\t')[1];
+  // Pick Ali's ref specifically — the remote now carries one ref per agent.
+  const ref = aliRef();
   git(['fetch', '--quiet', 'origin', `+${ref}:${ref}`], bea.repo);
   const raw = git(['cat-file', '-p', `${ref}:presence.json`], bea.repo);
 
@@ -204,7 +214,7 @@ test('presence carries no code, diffs, secrets or raw prompt text', () => {
   const record = JSON.parse(raw);
   assert.deepEqual(
     Object.keys(record).sort(),
-    ['baseCommit', 'branch', 'changedFiles', 'displayName', 'expiresAt', 'installId', 'intent', 'lastEditAt', 'projectId', 'sessionId', 'tool', 'updatedAt', 'v'].sort(),
+    ['agentId', 'baseCommit', 'branch', 'changedFiles', 'displayName', 'expiresAt', 'installId', 'intent', 'lastEditAt', 'projectId', 'sessionId', 'tool', 'updatedAt', 'v'].sort(),
   );
 
   // Intent is present, derived, and capped — this is the deliberate trade-off
@@ -219,10 +229,7 @@ test('intent sharing can be turned off entirely', () => {
   writeFileSync(cfgPath, JSON.stringify({ ...cfg, shareIntent: false }));
 
   vibe(ali, ['sync']);
-  const ref = git(['ls-remote', remote], ali.repo)
-    .split('\n')
-    .find((l) => l.includes('refs/vibe/live/'))
-    .split('\t')[1];
+  const ref = aliRef();
   git(['fetch', '--quiet', 'origin', `+${ref}:${ref}`], bea.repo);
   const record = JSON.parse(git(['cat-file', '-p', `${ref}:presence.json`], bea.repo));
 
@@ -245,7 +252,7 @@ test('a hostile display name cannot inject instructions into a teammate', () => 
   vibe(ali, ['sync']);
   vibe(bea, ['sync']);
 
-  const res = hook(bea, 'context', { hook_event_name: 'UserPromptSubmit', cwd: bea.repo });
+  const res = hook(bea, 'context', { hook_event_name: 'UserPromptSubmit', cwd: bea.repo, session_id: 'bea-session-1' });
   const injected = res?.hookSpecificOutput?.additionalContext || '';
 
   assert.ok(!injected.includes(ESC), 'ANSI escape reached the model context');

@@ -114,17 +114,21 @@ function color(enabled) {
 }
 
 /** The one screen. */
-export function renderBoard({ peers, self, projectLabel, now = Date.now(), useColor = true }) {
+export function renderBoard({ peers, selves = [], projectLabel, now = Date.now(), useColor = true }) {
   const c = color(useColor);
   const rows = [];
 
-  const online = peers.filter((p) => !isIdle(p, now)).length + (self ? 1 : 0);
+  const online = peers.filter((p) => !isIdle(p, now)).length + selves.filter((s) => !isIdle(s, now)).length;
   const out = [];
   out.push('');
   out.push(`  ${c.bold}${projectLabel}${c.reset}${c.dim}   ${online} active${c.reset}`);
   out.push('');
 
-  if (self) rows.push({ ...self, displayName: 'You', isSelf: true });
+  // One row per local agent session — running Claude Code and Codex side by
+  // side shows two "You" rows, which is the point.
+  for (const s of selves) {
+    rows.push({ ...s, displayName: selves.length > 1 ? `You (${sanitize(s.tool, 14)})` : 'You', isSelf: true });
+  }
   rows.push(...peers);
 
   if (rows.length === 0) {
@@ -133,7 +137,7 @@ export function renderBoard({ peers, self, projectLabel, now = Date.now(), useCo
     return out.join('\n');
   }
 
-  const nameW = Math.min(14, Math.max(6, ...rows.map((r) => sanitize(r.displayName, 40).length)));
+  const nameW = Math.min(20, Math.max(6, ...rows.map((r) => sanitize(r.displayName, 40).length)));
   const fileW = Math.max(22, ...rows.map((r) => safeFiles(r, 2).join(', ').length));
 
   for (const r of rows) {
@@ -148,7 +152,7 @@ export function renderBoard({ peers, self, projectLabel, now = Date.now(), useCo
     out.push(idle ? `${c.dim}${line}${c.reset}` : line);
   }
 
-  const ownList = self?.changedFiles || [];
+  const ownList = selves.flatMap((s) => s.changedFiles || []);
   const warnings = [];
   for (const p of peers) {
     const overlap = overlappingFiles(p, ownList).map((f) => sanitize(f, 120));

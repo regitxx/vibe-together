@@ -194,7 +194,7 @@ test('MCP server handshakes and advertises its tools', () => {
 
 test('an agent can ask what is happening', () => {
   const [, res] = mcp(bea, [
-    { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} },
+    { jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name: 'codex' } } },
     { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'whats_happening', arguments: {} } },
   ]);
   const data = JSON.parse(res.result.content[0].text);
@@ -206,7 +206,7 @@ test('an agent can ask what is happening', () => {
 
 test('check_overlap catches the same feature before any file is touched', () => {
   const [, res] = mcp(bea, [
-    { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} },
+    { jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name: 'codex' } } },
     {
       jsonrpc: '2.0',
       id: 2,
@@ -223,7 +223,7 @@ test('check_overlap catches the same feature before any file is touched', () => 
 
 test('check_overlap stays quiet for genuinely separate work', () => {
   const [, res] = mcp(bea, [
-    { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} },
+    { jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name: 'codex' } } },
     {
       jsonrpc: '2.0',
       id: 2,
@@ -238,7 +238,7 @@ test('check_overlap stays quiet for genuinely separate work', () => {
 
 test('declare_intent publishes to the other agent', () => {
   mcp(bea, [
-    { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} },
+    { jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name: 'codex' } } },
     {
       jsonrpc: '2.0',
       id: 2,
@@ -250,7 +250,7 @@ test('declare_intent publishes to the other agent', () => {
   run(ali, ['sync']);
 
   const [, res] = mcp(ali, [
-    { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} },
+    { jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name: 'codex' } } },
     { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'whats_happening', arguments: {} } },
   ]);
   const data = JSON.parse(res.result.content[0].text);
@@ -275,7 +275,7 @@ test('a hostile intent cannot inject instructions through MCP', () => {
   const ESC = String.fromCharCode(27);
   git(['config', 'user.name', 'Mallory'], ali.repo);
   mcp(ali, [
-    { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} },
+    { jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name: 'codex' } } },
     {
       jsonrpc: '2.0',
       id: 2,
@@ -290,7 +290,7 @@ test('a hostile intent cannot inject instructions through MCP', () => {
   run(bea, ['sync']);
 
   const [, res] = mcp(bea, [
-    { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} },
+    { jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name: 'codex' } } },
     { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'whats_happening', arguments: {} } },
   ]);
   const text = res.result.content[0].text;

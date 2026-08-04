@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { existsSync, readFileSync, writeFileSync, unlinkSync, openSync } from 'node:fs';
 
 import { SYNC_INTERVAL_MS, PRESENCE_TTL_MS, repoStateDir, isEnabledRepo } from './config.js';
-import { buildRecord } from './presence.js';
+import { buildRecords } from './presence.js';
 import { sync } from './transport.js';
 import { hasRemote } from './git.js';
 
@@ -110,11 +110,9 @@ export async function runDaemon(cwd = process.cwd(), { once = false } = {}) {
 
   const tick = async () => {
     if (!isEnabledRepo(cwd)) return false;
-    const record = buildRecord(cwd);
-    if (!record) return false;
-
-    if (record.changedFiles.length) lastActivity = Date.now();
-    await sync(record, cwd);
+    const { published, peers } = await sync(cwd);
+    if (published) lastActivity = Date.now();
+    void peers;
 
     // Refresh the lock timestamp so a long-lived daemon is not mistaken for stale.
     try {

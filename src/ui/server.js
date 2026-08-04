@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process';
 import { PAGE } from './page.js';
 import { isEnabledRepo } from '../config.js';
 import { repoRoot, remoteUrl } from '../git.js';
-import { buildRecord, ownFiles, isIdle, overlappingFiles } from '../presence.js';
+import { buildRecords, ownFiles, isIdle, overlappingFiles } from '../presence.js';
 import { readPeerRecords } from '../transport.js';
 import { peekEvents } from '../store.js';
 import { sanitize } from '../render.js';
@@ -27,32 +27,26 @@ function projectLabel(cwd) {
  */
 export function snapshot(cwd = process.cwd()) {
   const now = Date.now();
-  const peers = readPeerRecords(cwd);
 
-  const self = buildRecord(cwd, { drain: false });
-  const mine = new Set(ownFiles(cwd));
-  if (self) {
-    for (const e of peekEvents(cwd)) if (e.file) mine.add(e.file);
-    self.changedFiles = [...mine].slice(0, 8);
-    const pending = peekEvents(cwd).map((e) => e.at || 0);
-    if (pending.length) self.lastEditAt = Math.max(self.lastEditAt, ...pending);
-  }
-  const mineList = [...mine];
+  // Local agent sessions first: everything running on this machine is "you",
+  // even when that is two agents at once.
+  const locals = buildRecords(cwd, { drain: false });
+  const localIds = new Set(locals.map((r) => r.agentId));
+  const peers = readPeerRecords(cwd).filter((p) => !localIds.has(p.agentId));
+  const mineList = ownFiles(cwd);
 
-  const people = [];
-  if (self) {
-    people.push({
-      id: 'self',
-      self: true,
-      name: 'You',
-      tool: sanitize(self.tool, 16),
-      branch: sanitize(self.branch, 48),
-      files: self.changedFiles.map((f) => sanitize(f, 120)),
-      collides: [],
-      lastEditAt: self.lastEditAt,
-      idle: isIdle(self, now),
-    });
-  }
+  const people = locals.map((self) => ({
+    id: self.agentId,
+    self: true,
+    name: locals.length > 1 ? `You (${sanitize(self.tool, 16)})` : 'You',
+    tool: sanitize(self.tool, 16),
+    branch: sanitize(self.branch, 48),
+    intent: sanitize(self.intent, 120),
+    files: self.changedFiles.map((f) => sanitize(f, 120)),
+    collides: [],
+    lastEditAt: self.lastEditAt,
+    idle: isIdle(self, now),
+  }));
 
   const collisions = [];
   for (const p of peers) {
@@ -60,11 +54,12 @@ export function snapshot(cwd = process.cwd()) {
     const name = sanitize(p.displayName, 40) || 'a teammate';
     if (overlap.length) collisions.push({ who: name, files: overlap });
     people.push({
-      id: sanitize(p.installId, 32),
+      id: sanitize(p.agentId, 40),
       self: false,
       name,
       tool: sanitize(p.tool, 16),
       branch: sanitize(p.branch, 48),
+      intent: sanitize(p.intent, 120),
       files: (Array.isArray(p.changedFiles) ? p.changedFiles : []).slice(0, 5).map((f) => sanitize(f, 120)),
       collides: overlap,
       lastEditAt: Number(p.lastEditAt) || now,
@@ -72,10 +67,10 @@ export function snapshot(cwd = process.cwd()) {
     });
   }
 
-  // Mark the colliding files on our own row too, so the pairing is visible.
-  if (people[0]?.self) {
-    const all = new Set(collisions.flatMap((c) => c.files));
-    people[0].collides = people[0].files.filter((f) => all.has(f));
+  // Mark colliding files on our own rows too, so the pairing is visible.
+  const contested = new Set(collisions.flatMap((c) => c.files));
+  for (const me of people) {
+    if (me.self) me.collides = me.files.filter((f) => contested.has(f));
   }
 
   people.sort((a, b) => (a.self ? -1 : b.self ? 1 : b.lastEditAt - a.lastEditAt));

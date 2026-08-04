@@ -64,6 +64,24 @@ export function isInstalled() {
 }
 
 /**
+ * Short stable key for one agent session.
+ *
+ * Identity is per *session*, not per machine. One person routinely runs two
+ * agents at once — Claude Code in one terminal, Codex in another, on the same
+ * repo. Keyed by install alone they would share a ref, overwrite each other,
+ * and each dismiss the other's record as their own.
+ */
+export function sessionKey(sessionId) {
+  const raw = sessionId && String(sessionId).trim() ? String(sessionId) : 'default';
+  return createHash('sha256').update(raw).digest('hex').slice(0, 8);
+}
+
+/** Globally unique id for one running agent: which machine, which session. */
+export function agentId(sessionId, installId = loadConfig().installId) {
+  return `${installId}-${sessionKey(sessionId)}`;
+}
+
+/**
  * Per-repo state lives inside .git/vibe/ — git ignores everything in .git,
  * so there is nothing to add to .gitignore and nothing can be committed by
  * accident.

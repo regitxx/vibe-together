@@ -1,11 +1,11 @@
 import { join } from 'node:path';
-import { appendFileSync, readFileSync, writeFileSync, existsSync, renameSync, unlinkSync } from 'node:fs';
+import { appendFileSync, readFileSync, writeFileSync, existsSync, renameSync, unlinkSync, mkdirSync, readdirSync } from 'node:fs';
 
 import { repoStateDir } from './config.js';
 
 const EVENTS = 'events.jsonl';
 const PEERS = 'peers.json';
-const SESSION = 'session.json';
+
 
 /** Keep the hot-path log bounded even if the daemon never runs. */
 const MAX_EVENT_BYTES = 512 * 1024;
@@ -116,11 +116,24 @@ export function writePeers(peers, cwd = process.cwd()) {
 }
 
 /**
- * Our own accumulated state for this repo — which files we have touched and
- * when. Survives across hook invocations, which are separate processes.
+ * Per-session state: which files this agent has touched and what it is doing.
+ * Stored one file per session, because two agents can be running in this same
+ * repo at the same time and must not overwrite each other.
  */
-export function readSession(cwd = process.cwd()) {
-  const p = path(SESSION, cwd);
+function sessionPath(key, cwd) {
+  const dir = repoStateDir(cwd);
+  if (!dir) return null;
+  const sub = join(dir, 'sessions');
+  try {
+    mkdirSync(sub, { recursive: true });
+  } catch {
+    return null;
+  }
+  return join(sub, `${key}.json`);
+}
+
+export function readSession(key, cwd = process.cwd()) {
+  const p = sessionPath(key, cwd);
   if (!p || !existsSync(p)) return null;
   try {
     return JSON.parse(readFileSync(p, 'utf8'));
@@ -129,8 +142,8 @@ export function readSession(cwd = process.cwd()) {
   }
 }
 
-export function writeSession(session, cwd = process.cwd()) {
-  const p = path(SESSION, cwd);
+export function writeSession(key, session, cwd = process.cwd()) {
+  const p = sessionPath(key, cwd);
   if (!p) return false;
   try {
     writeFileSync(p, JSON.stringify(session));
@@ -140,12 +153,25 @@ export function writeSession(session, cwd = process.cwd()) {
   }
 }
 
-export function clearSession(cwd = process.cwd()) {
-  const p = path(SESSION, cwd);
+export function clearSession(key, cwd = process.cwd()) {
+  const p = sessionPath(key, cwd);
   if (!p) return;
   try {
     unlinkSync(p);
   } catch {
     /* already gone */
+  }
+}
+
+/** Every session key with local state in this repo. */
+export function listSessions(cwd = process.cwd()) {
+  const dir = repoStateDir(cwd);
+  if (!dir) return [];
+  try {
+    return readdirSync(join(dir, 'sessions'))
+      .filter((f) => f.endsWith('.json'))
+      .map((f) => f.slice(0, -5));
+  } catch {
+    return [];
   }
 }

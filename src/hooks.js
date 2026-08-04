@@ -9,17 +9,10 @@
 
 // Only the modules the hot path needs are imported eagerly. `render` is pulled
 // in lazily by context() so an edit hook never pays to load it.
-import { isEnabledRepo, MAX_CONTEXT_CHARS } from './config.js';
-import { appendEvent, readPeers, clearSession, readSession, peekEvents } from './store.js';
-import { normalizeFile, ownFiles } from './presence.js';
+import { isEnabledRepo, MAX_CONTEXT_CHARS, sessionKey, agentId } from './config.js';
+import { appendEvent, clearSession } from './store.js';
+import { normalizeFile, ownFiles, ownIntent } from './presence.js';
 import { ensureDaemon } from './daemon.js';
-
-/** Latest intent recorded this session, including anything not yet synced. */
-function currentIntent(cwd) {
-  let intent = readSession(cwd)?.intent || '';
-  for (const e of peekEvents(cwd)) if (e.intent) intent = e.intent;
-  return intent;
-}
 
 /** Read stdin fully with a hard timeout so a stalled pipe can never hang a session. */
 export function readStdin(timeoutMs = 1500) {
@@ -126,8 +119,10 @@ export async function context({ cwd = process.cwd() } = {}) {
 
   if (!isEnabledRepo(dir)) return {};
 
+  const session = payload.session_id;
+
   // Starting a session means a fresh agent context; drop stale file history.
-  if (event === 'SessionStart') clearSession(dir);
+  if (event === 'SessionStart') clearSession(sessionKey(session), dir);
 
   // Record what this agent has been asked to do, so other agents can notice
   // they are building the same thing even in different files.
@@ -137,15 +132,20 @@ export async function context({ cwd = process.cwd() } = {}) {
     if (loadConfig().shareIntent) {
       const { deriveIntent } = await import('./intent.js');
       myIntent = deriveIntent(payload.prompt);
-      if (myIntent) appendEvent({ at: Date.now(), intent: myIntent }, dir);
+      if (myIntent) appendEvent({ at: Date.now(), intent: myIntent, sessionId: session }, dir);
     }
   }
 
   ensureDaemon(dir);
 
+  // Peers are read fresh rather than from cache so that a second agent on this
+  // same machine — which shares the cache file — is never filtered out.
+  const { readPeerRecords } = await import('./transport.js');
   const { buildContext } = await import('./render.js');
-  const peers = readPeers(dir);
-  const text = buildContext(peers, ownFiles(dir), Date.now(), { myIntent: myIntent || currentIntent(dir) });
+  const peers = readPeerRecords(dir, session);
+  const text = buildContext(peers, ownFiles(dir, session), Date.now(), {
+    myIntent: myIntent || ownIntent(dir, session),
+  });
   if (!text) return {};
 
   return {
@@ -160,7 +160,7 @@ export async function context({ cwd = process.cwd() } = {}) {
 export async function sessionEnd({ cwd = process.cwd() } = {}) {
   const payload = parse(await readStdin());
   const dir = payload.cwd || cwd;
-  if (isEnabledRepo(dir)) clearSession(dir);
+  if (isEnabledRepo(dir)) clearSession(sessionKey(payload.session_id), dir);
   return {};
 }
 

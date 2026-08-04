@@ -15,7 +15,7 @@
 import { isEnabledRepo } from '../config.js';
 import { repoRoot } from '../git.js';
 import { readPeerRecords } from '../transport.js';
-import { buildRecord, ownFiles, isIdle, overlappingFiles, normalizeFile } from '../presence.js';
+import { ownFiles, isIdle, overlappingFiles, normalizeFile, buildRecords } from '../presence.js';
 import { appendEvent } from '../store.js';
 import { sanitize, relativeTime } from '../render.js';
 import { deriveIntent, similarity, OVERLAP_THRESHOLD } from '../intent.js';
@@ -71,9 +71,50 @@ const TOOLS = [
   },
 ];
 
+/**
+ * Which product is on the other end of this connection.
+ *
+ * MCP carries no session id, so a server started by Codex cannot be told apart
+ * from the Codex session's own hook records by id alone. The `initialize`
+ * handshake does carry clientInfo, which is authoritative — unlike the process
+ * environment, which is inherited from whatever happened to spawn us and can
+ * disagree with what the hooks recorded.
+ */
+let clientTool = null;
+
+export function setClientTool(clientInfo) {
+  const name = String(clientInfo?.name || '').toLowerCase();
+  if (name.includes('claude')) clientTool = 'claude-code';
+  else if (name.includes('codex') || name.includes('openai')) clientTool = 'codex';
+  else clientTool = null;
+  return clientTool;
+}
+
 function activePeers(cwd) {
   const now = Date.now();
-  return readPeerRecords(cwd).filter((p) => !isIdle(p, now));
+
+  // Records from other machines are unambiguous.
+  const remote = readPeerRecords(cwd);
+  const seen = new Set(remote.map((r) => r.agentId));
+  const merged = [...remote];
+
+  // Local sessions need the client hint: show the agent running *alongside*
+  // this one, hide the one that is us. Without a usable hint, show neither —
+  // an agent being told about its own work is worse than being told nothing.
+  if (clientTool) {
+    for (const r of buildRecords(cwd, { drain: false })) {
+      // A *known, different* tool. "unknown" must not qualify: a session whose
+      // tool was never recorded could just as easily be this one, and showing
+      // an agent its own work is the one failure worth being strict about.
+      const known = r.tool && r.tool !== 'unknown';
+      if (known && r.tool !== clientTool && !seen.has(r.agentId)) {
+        seen.add(r.agentId);
+        merged.push({ ...r, sameMachine: true });
+      }
+    }
+  }
+
+  return merged.filter((p) => !isIdle(p, now));
 }
 
 function describe(p, now) {
@@ -83,6 +124,7 @@ function describe(p, now) {
     files: (Array.isArray(p.changedFiles) ? p.changedFiles : []).slice(0, 6).map((f) => sanitize(f, 120)),
     branch: sanitize(p.branch, 60) || null,
     tool: sanitize(p.tool, 24),
+    sameMachine: p.sameMachine === true || undefined,
     lastActive: `${relativeTime(Number(p.lastEditAt) || now, now)} ago`,
   };
 }
@@ -172,6 +214,7 @@ export function handle(msg, cwd) {
 
   switch (method) {
     case 'initialize':
+      setClientTool(params?.clientInfo);
       return reply({
         protocolVersion: typeof params?.protocolVersion === 'string' ? params.protocolVersion : PROTOCOL,
         capabilities: { tools: {} },
