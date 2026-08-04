@@ -16,7 +16,7 @@ and quietly tells your agent what your teammates are doing before it answers.
 No server. No accounts. No new app. No AI provider keys.
 
 ```
-npx vibe-together setup
+npm i -g github:regitxx/vibe-together && vibe setup
 ```
 
 ---
@@ -101,7 +101,7 @@ uploaded anywhere.
 Once per machine, ever:
 
 ```bash
-npx vibe-together setup
+npm i -g github:regitxx/vibe-together && vibe setup
 ```
 
 It finds Claude Code and Codex, writes one hook set for each, and takes your
@@ -116,11 +116,11 @@ can't and shouldn't work around.
 ```bash
 cd your-project
 vibe enable
-git add .vibe && git commit -m "enable vibe"
+git add .vibe .mcp.json && git commit -m "enable vibe"
 ```
 
 Commit the `.vibe` marker and **everyone who clones is opted in automatically**.
-They just run `npx vibe-together setup` once on their machine.
+They just run `npm i -g github:regitxx/vibe-together && vibe setup` once on their machine.
 
 If you can push to the repo, you're on the team. There is no invite, no signup,
 no admin. Git already decided who your teammates are.
@@ -193,7 +193,7 @@ Remove everything with `vibe leave`, which also deletes your ref from the remote
   refs/vibe/live/<install-id>   ──push/fetch──▶  your git remote
         ↓
   teammate's SessionStart / UserPromptSubmit hook
-        ↓  injects ≤600 chars of context
+        ↓  injects ≤900 chars of context
   their agent plans around your work
 ```
 
@@ -246,3 +246,20 @@ Node 18+, git, and Claude Code or Codex.
 ## License
 
 MIT
+
+## Try it with a friend
+
+There is a ready-made repo for this: **https://github.com/regitxx/vibe-playground**
+It is already enabled, so cloning is all it takes.
+
+```bash
+npm i -g github:regitxx/vibe-together \&\& vibe setup
+git clone https://github.com/regitxx/vibe-playground.git
+cd vibe-playground \&\& git checkout -b yourname/test
+vibe doctor
+```
+
+Its README walks through the two cases worth testing — same file, and the more
+interesting one: same feature in different files, where nothing else would warn you.
+
+Already in your own repo? `vibe invite` prints everything a teammate needs to paste.

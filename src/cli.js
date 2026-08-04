@@ -12,6 +12,13 @@ import { renderBoard, buildContext, sanitize } from './render.js';
 import { runDaemon, ensureDaemon, daemonPid, stopDaemon } from './daemon.js';
 
 const ADAPTERS = [claude, codex];
+
+/**
+ * Where a teammate installs from. Points at the git repo until the package is
+ * published — telling someone to `npm i vibe-together` before it exists on the
+ * registry sends them straight into an error on their very first command.
+ */
+const INSTALL_SOURCE = process.env.VIBE_INSTALL_SOURCE || 'github:regitxx/vibe-together';
 const b = (s) => `\u001b[1m${s}\u001b[0m`;
 const dim = (s) => `\u001b[2m${s}\u001b[0m`;
 const ok = (s) => `\u001b[32m${s}\u001b[0m`;
@@ -379,7 +386,7 @@ function invite() {
   log('');
   log(`  Join me on ${b(projectLabel())} — our AI agents will see each other's work.`);
   log('');
-  log(`    npm i -g vibe-together`);
+  log(`    npm i -g ${INSTALL_SOURCE}`);
   log(`    vibe setup`);
   log(`    git clone ${clone}`);
   log(`    cd ${dir} && vibe`);
