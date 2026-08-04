@@ -10,9 +10,15 @@
 // Only the modules the hot path needs are imported eagerly. `render` is pulled
 // in lazily by context() so an edit hook never pays to load it.
 import { isEnabledRepo, MAX_CONTEXT_CHARS, sessionKey, agentId } from './config.js';
-import { appendEvent, clearSession } from './store.js';
+import { appendEvent, clearSession, readPeers } from './store.js';
 import { normalizeFile, ownFiles, ownIntent } from './presence.js';
 import { ensureDaemon } from './daemon.js';
+
+/** Cheap expiry check so a stale cache never surfaces a departed agent. */
+function isExpired(record, now = Date.now()) {
+  const t = Number(record?.expiresAt);
+  return !Number.isFinite(t) || t < now;
+}
 
 /** Read stdin fully with a hard timeout so a stalled pipe can never hang a session. */
 export function readStdin(timeoutMs = 1500) {
@@ -138,11 +144,13 @@ export async function context({ cwd = process.cwd() } = {}) {
 
   ensureDaemon(dir);
 
-  // Peers are read fresh rather than from cache so that a second agent on this
-  // same machine — which shares the cache file — is never filtered out.
-  const { readPeerRecords } = await import('./transport.js');
+  // Read the cache, not the refs: this runs before every prompt, and walking
+  // refs costs several git subprocesses. The cache holds every agent including
+  // local sessions, so filtering by our own agentId here is what lets a second
+  // agent on this same machine stay visible.
   const { buildContext } = await import('./render.js');
-  const peers = readPeerRecords(dir, session);
+  const me = agentId(session);
+  const peers = readPeers(dir).filter((p) => p && p.agentId !== me && !isExpired(p));
   const text = buildContext(peers, ownFiles(dir, session), Date.now(), {
     myIntent: myIntent || ownIntent(dir, session),
   });

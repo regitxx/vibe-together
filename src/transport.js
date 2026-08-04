@@ -92,9 +92,19 @@ export async function sync(cwd = process.cwd()) {
   }
 
   const fetched = await fetchPeers(cwd);
-  const local = new Set(records.map((r) => r.agentId));
-  const peers = readPeerRecords(cwd).filter((p) => !local.has(p.agentId));
-  writePeers(peers, cwd);
+
+  // The cache holds *every* agent, local sessions included. Readers filter out
+  // their own agentId in memory. Keeping local sessions out of the cache would
+  // force the context hook to re-read refs — several git subprocesses on a path
+  // that runs before every prompt.
+  const seen = new Set(records.map((r) => r.agentId));
+  const all = [...records];
+  for (const p of readPeerRecords(cwd)) {
+    if (!seen.has(p.agentId)) all.push(p);
+  }
+  writePeers(all, cwd);
+
+  const peers = all.filter((p) => !seen.has(p.agentId));
   return { pushed, fetched, peers, published: records.length };
 }
 
