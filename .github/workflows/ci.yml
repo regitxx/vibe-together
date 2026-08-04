@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        # The integration suite drives real git plumbing and spawns real
+        # processes, so it runs on every platform we claim to support.
+        os: [ubuntu-latest, macos-latest]
+        node: [18, 20, 22]
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      # The integration tests create commits; git refuses without an identity.
+      - name: Configure git
+        run: |
+          git config --global user.email ci@example.com
+          git config --global user.name CI
+          git config --global init.defaultBranch main
+
+      - name: Test
+        run: npm test
+
+  hook-latency:
+    # Hooks run inside a live coding session. If this regresses, the product
+    # becomes something people uninstall, so it is a build failure.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Configure git
+        run: |
+          git config --global user.email ci@example.com
+          git config --global user.name CI
+          git config --global init.defaultBranch main
+      - name: Measure hook overhead
+        run: node scripts/bench-hooks.mjs

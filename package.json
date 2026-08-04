@@ -1,0 +1,24 @@
+{
+  "name": "vibe-together",
+  "version": "0.1.0",
+  "description": "Ambient teammate awareness for AI coding. Your agent learns what your teammates are doing, automatically, over git.",
+  "keywords": ["claude-code", "codex", "ai", "collaboration", "git", "hooks", "agents"],
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "vibe": "bin/vibe.js"
+  },
+  "files": ["bin", "src", "README.md", "LICENSE"],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "bench": "node scripts/bench-hooks.mjs",
+    "check": "npm test && npm run bench"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/regitxx/vibe-together.git"
+  }
+}
